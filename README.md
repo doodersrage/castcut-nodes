@@ -42,17 +42,25 @@ asks `GET /castcut/info` and falls back to queued graphs when a route is missing
 | `POST /castcut/analyze` `face-probe` (1.3.0) | the Face finish probe: the `count` largest faces, each cropped with `paddingPercent` (FaceBoundingBox) and compared with a reference → `[{x, distance}]` |
 | `POST /castcut/analyze` `pose` (1.3.0) | DWPose `openpose_json` (body + hands, no face; yolox_l.onnx, dw-ll_ucoco_384.onnx, 512) from comfyui_controlnet_aux, built once with **CPU** onnxruntime sessions |
 | `POST /castcut/input-delete` (1.3.0) | delete the named files from `input/`: plain top-level names only, at least `minAgeSeconds` old (never under a day), not named by a running or pending job → deleted / skipped with reasons |
-| `GET /castcut/health` (1.3.0) | queue counts, free VRAM, loaded model classes, which analyzers are installed and loaded; from 1.4.0 `usage` — per route / op, how many calls were served or failed and their average time since ComfyUI started |
+| `GET /castcut/health` (1.3.0) | queue counts, free VRAM, loaded model classes, which analyzers are installed and loaded; from 1.4.0 `usage` — per route / op, how many calls were served or failed and their average time since ComfyUI started; from 1.12.0 also `avgWaitMs` / `avgWorkMs` (waiting for a thread or an analyzer vs. working, over served calls that loaded no model), `builds` / `avgBuildMs` and `avgErrorMs`, and `poseBackend` (`onnxruntime-cpu` or the `controlnet_aux` fallback, with `fallbackReads`) |
 | `POST /castcut/analyze` `person-poses` (1.4.0) | the app's two-person pose read: the Impact Pack's person segmentation (`SegmDetectorSEGS` with the YOLO model pinned to the CPU), each of the `count` largest people alone on grey (`ImpactSEGSOrderedFilter`, `SegsToCombinedMask`, ComfyUI's composite), DWPose on each → one `openpose_json` per person |
 | `POST /castcut/analyze` `duo-counts` (1.6.0) | the app's two-person still counts (duo-still-check.ts): `{image, models: {faces|hands|penises|vaginas: {model, segm}}, threshold}` → each model's `UltralyticsDetectorProvider` → `Bbox`/`SegmDetectorSEGS` → `ImpactCount_Elts_in_SEGS` count (YOLO pinned to the CPU), plus body-only DWPose `openpose_json`. Matches the queued graph's counts on 8 of 8 live stills; `error: no-duo-counts` when the Impact nodes are missing |
 | `GET /castcut/png-text` (1.4.0) | `?filename&subfolder&type&keys=prompt` — a PNG's text chunks (the graph it was made with) without sending the picture |
 | `POST /castcut/editor-workflow` (1.5.0) | `{name, workflow}` — stages an editor-format workflow as `example_workflows/castcut-<name>.json` (newest 20 kept) and answers `{source, template}`, so the app opens `?template=…&source=…` and ComfyUI loads it onto the canvas. `source: null` with `reason: single-file` (the pack is the loose `castcut_nodes.py`, which ComfyUI cannot serve templates for) or `restart` (the folder is new since ComfyUI started) |
 
-The analyzer is InsightFace buffalo_l loaded once per provider, with ComfyUI_FaceAnalysis'
-detection (sizes 640 → 320 until a face shows, largest first) and FaceEmbedDistance's cosine.
+The analyzer is InsightFace buffalo_l (from 1.12.0 its detection and recognition models only)
+loaded once per provider, with ComfyUI_FaceAnalysis' detection (sizes 640 → 320 until a face
+shows, largest first) and FaceEmbedDistance's cosine. From 1.12.0 a reference file's embedding
+is kept (the last 32, by provider, path, modification time and size; `faceReferences` in
+`/castcut/health`); a base64 reference is embedded each time.
 Paths are resolved inside ComfyUI's input / output / temp folders only. The pose copy is DWPose's
-own detector and annotator call (progress bar off), so its keypoints are the node's; it runs on
-the CPU so it never takes GPU memory from a render (~0.3 s a still).
+own detector and annotator call (progress bar off); on installs where DWPose uses OpenCV, keypoints
+can differ by a few px, with the same verdicts on 395 test stills. From 1.12.0
+it runs on the pack's own CPU onnxruntime sessions (4 threads), so it never takes GPU memory from
+a render and never shares the queued DWPreprocessor's model; without onnxruntime it falls back to
+controlnet_aux's own model, and `/castcut/health` says which (`poseBackend`). About 0.22 s a
+still with one person (0.25 s with two), measured outside ComfyUI on our pose test stills; not
+yet measured inside a running ComfyUI.
 
 `CastcutPoseScore` and `CastcutMaskRepair` are ports of `src/lib/pose-score.ts`,
 `pose-limb-score.ts`, `pose-posture.ts` and `src/lib/isolate-mask.ts`. They stay in step through
